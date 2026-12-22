@@ -1,0 +1,176 @@
+
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <Servo.h>
+
+// LCD configuration
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// Servo motor
+Servo gate;
+
+// Entry ultrasonic sensor
+#define ENTRY_TRIG 2
+#define ENTRY_ECHO 3
+
+// Exit ultrasonic sensor
+#define EXIT_TRIG 4
+#define EXIT_ECHO 5
+
+// Servo pin
+#define SERVO_PIN 6
+
+// Parking capacity
+int totalSlots = 4;
+int availableSlots = 4;
+
+// Detection distance in cm
+int distanceLimit = 15;
+
+// Sensor detection flags
+bool entryDetected = false;
+bool exitDetected = false;
+
+// Ultrasonic distance calculation
+long getDistance(int trigPin, int echoPin)
+{
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+
+  long duration = pulseIn(echoPin, HIGH, 30000);
+
+  if (duration == 0)
+    return 999;
+
+  long distance = duration * 0.034 / 2;
+
+  return distance;
+}
+
+// Open and close gate
+void openGate()
+{
+  gate.write(90);
+  delay(2000);
+
+  gate.write(0);
+  delay(500);
+}
+
+// Display available slots
+void displaySlots()
+{
+  lcd.clear();
+
+  lcd.setCursor(0, 0);
+  lcd.print("Smart Parking");
+
+  lcd.setCursor(0, 1);
+  lcd.print("Available: ");
+  lcd.print(availableSlots);
+  lcd.print("/");
+  lcd.print(totalSlots);
+}
+
+void setup()
+{
+  Serial.begin(9600);
+
+  // Sensor pins
+  pinMode(ENTRY_TRIG, OUTPUT);
+  pinMode(ENTRY_ECHO, INPUT);
+
+  pinMode(EXIT_TRIG, OUTPUT);
+  pinMode(EXIT_ECHO, INPUT);
+
+  // Servo initialization
+  gate.attach(SERVO_PIN);
+  gate.write(0);
+
+  // LCD initialization
+  lcd.init();
+  lcd.backlight();
+
+  lcd.setCursor(0, 0);
+  lcd.print("Smart Parking");
+  lcd.setCursor(0, 1);
+  lcd.print("System Ready");
+
+  delay(2000);
+
+  displaySlots();
+}
+
+void loop()
+{
+  // Read sensor distances
+  long entryDistance =
+      getDistance(ENTRY_TRIG, ENTRY_ECHO);
+
+  delay(50);
+
+  long exitDistance =
+      getDistance(EXIT_TRIG, EXIT_ECHO);
+
+  // VEHICLE ENTERING
+  if (entryDistance < distanceLimit &&
+      !entryDetected)
+  {
+    entryDetected = true;
+
+    if (availableSlots > 0)
+    {
+      availableSlots--;
+
+      lcd.clear();
+      lcd.print("Vehicle Entered");
+
+      openGate();
+    }
+    else
+    {
+      lcd.clear();
+      lcd.print("Parking FULL");
+      delay(1500);
+    }
+
+    displaySlots();
+  }
+
+  // Reset entry detection
+  if (entryDistance > distanceLimit + 5)
+  {
+    entryDetected = false;
+  }
+
+  // VEHICLE EXITING
+  if (exitDistance < distanceLimit &&
+      !exitDetected)
+  {
+    exitDetected = true;
+
+    if (availableSlots < totalSlots)
+    {
+      availableSlots++;
+
+      lcd.clear();
+      lcd.print("Vehicle Exited");
+
+      openGate();
+    }
+
+    displaySlots();
+  }
+
+  // Reset exit detection
+  if (exitDistance > distanceLimit + 5)
+  {
+    exitDetected = false;
+  }
+
+  delay(100);
+}
